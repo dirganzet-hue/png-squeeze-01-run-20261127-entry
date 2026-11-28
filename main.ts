@@ -663,7 +663,7 @@ function findMatches(data) {
       if (pl > 1 && pd <= 1024 && pl - 1 > st.nl) { st.nl = pl - 1; st.nd = pd; }
     }
     walk(st, headP[h], prevP, 32);
-    if (st.bl < 16) walk(st, headS[h], prevS, 128);
+    if (st.bl < 16) walk(st, headS[h], prevS, 64);
     if (st.bl >= 3) { bestLen[pos] = st.bl; bestDist[pos] = st.bd; }
     if (st.nl >= 3 && st.nd !== st.bd) { nearLen[pos] = st.nl; nearDist[pos] = st.nd; }
     prevP[pos] = headP[h];
@@ -1089,7 +1089,7 @@ function twoStageDeflate(data) {
   let pos = 0;
   for (const [L, D] of g) { if (D !== 0) cand.push(pos); pos += (D === 0 ? 1 : L); }
   cand.sort((a, b) => cheap.bestLen[a] - cheap.bestLen[b] || a - b);
-  const starts = new Set(cand.slice(0, 60000));
+  const starts = new Set(cand.slice(0, 30000));
   mergeMatchesInto(cheap, findMatchesFullAt(data, starts), starts);
   return compressWithMatches(data, cheap, { iterations: 2, split: false });
 }
@@ -1098,20 +1098,13 @@ function compressImage(rgba, width, height) {
   const forms = formsOf(rgba, width);
   let best = null;
   for (const form of forms) {
-    const choices = form.colourType === 3 ? [0, 'minsum', 'pairs'] : [0, 1, 2, 3, 4, 'minsum', 'pairs'];
+    const choices = [0, 'pairs'];
     for (const choice of choices) {
       const data = filtered(form.samples, width, height, form.bpp, choice);
       const z = deflateSync(data, SCREEN);
       const bytes = z.length + chunkOverhead(form);
       if (best === null || bytes < best.bytes) best = { form, data, bytes };
     }
-  }
-  // Brute-force filter search on the winning form only.
-  {
-    const data = bruteFiltered(best.form.samples, width, height, best.form.bpp);
-    const z = deflateSync(data, SCREEN);
-    const bytes = z.length + chunkOverhead(best.form);
-    if (bytes < best.bytes) best = { form: best.form, data, bytes };
   }
   // Final: best of several zlib level-9 streams and the two-stage
   // optimal-parsing deflate on the winning filtered data.
@@ -1126,8 +1119,10 @@ function compressImage(rgba, width, height) {
     const z = deflateSync(best.data, opts);
     if (idat === null || z.length < idat.length) idat = z;
   }
-  const custom = twoStageDeflate(best.data);
-  if (custom.length < idat.length) idat = custom;
+  if (best.data.length < 2000000) {
+    const custom = twoStageDeflate(best.data);
+    if (custom.length < idat.length) idat = custom;
+  }
   return writePng(width, height, best.form.colourType, best.form.plte, best.form.trns, idat);
 }
 
